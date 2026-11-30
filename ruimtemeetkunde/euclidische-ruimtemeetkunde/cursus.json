@@ -19,7 +19,7 @@
   "WD3_06.08.08",
   "WD3_06.08.10"
  ],
- "interactief": false,
+ "interactief": true,
  "python": false,
  "oefeningen": true
 }

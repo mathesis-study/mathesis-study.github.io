@@ -740,6 +740,7 @@ html:not([data-bladeren="kort"]) .slide:not([data-titelslide]) > .pres-korteinho
 
 .slide p {
   margin: .55rem 0;
+  line-height: 1.75;
 }
 
 /* In Kort is een reeks oefeningen een kleine stapreeks binnen haar slide.
@@ -1933,6 +1934,17 @@ svg {
  * kleine telefoon scheelt dat bij de langere verzamelingsnotaties. */
 .slide mjx-container:not([display="true"]) {
   max-width: 100%;
+}
+
+.slide .pres-formule-met-leesteken {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.slide .pres-formule-met-leesteken > * {
+  min-width: 0;
 }
 
 .slide mjx-container:not([display="true"]) svg {
