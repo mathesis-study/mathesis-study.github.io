@@ -906,4 +906,832 @@
 
     return { reset: herstel };
   });
+
+  /* --- Domein en bereik ---------------------------------------------------- */
+
+  // De eerste functie is dezelfde veelterm als in de statische figuur, met
+  // een top in (1, 4) en een dal in (5, -4). Een knop wisselt naar een
+  // dalparabool en naar een wortelfunctie, waar dom f en ber f geen R meer
+  // zijn. De leerling versleept a en b over het domein: het stuk van de
+  // grafiek boven [a, b] is het praktisch domein, zijn loodrechte projectie
+  // op de y-as het praktisch bereik. Het punt P glijdt over dat stuk en
+  // projecteert met stippellijnen op beide assen.
+  //
+  // Elk begrip uit de lijst erboven heeft een eigen aan/uit-knop in de kleur
+  // van zijn markering: blauw voor de x-as (domein), oranje voor de y-as
+  // (bereik), groen voor de nulwaarden. dom f en ber f zijn smalle banden,
+  // het praktisch domein en bereik brede.
+  //
+  // Links op het bord staan het voorschrift en de begrippen in bordnotatie,
+  // elk in de kleur van zijn knop en verbleekt als de knop uit staat. De
+  // grafiek schuift daarvoor naar rechts; op een smal bord is er links geen
+  // plaats en komen de begrippen onder de grafiek.
+  var R3 = 2 * Math.sqrt(3);
+  var DB_FUNCTIES = [
+    {
+      tex: "f(x) = \\frac{1}{4}x^3 - \\frac{9}{4}x^2 + \\frac{15}{4}x + \\frac{9}{4}",
+      tekst: "f(x) = x³/4 − 9x²/4 + 15x/4 + 9/4",
+      f: function (x) { return x * x * x / 4 - 9 * x * x / 4 + 15 * x / 4 + 9 / 4; },
+      dom: null, ber: [null, null],
+      nulw: [3 - R3, 3, 3 + R3], extrema: [1, 5], begin: [0, 6, 2],
+      nulwTex: "3 \\text{ en } 3 \\pm 2\\sqrt{3}"
+    },
+    {
+      tex: "f(x) = -x^2 + 6x - 5",
+      tekst: "f(x) = −x² + 6x − 5",
+      f: function (x) { return -x * x + 6 * x - 5; },
+      dom: null, ber: [null, 4],
+      nulw: [1, 5], extrema: [3], begin: [0, 4, 2],
+      nulwTex: "1 \\text{ en } 5"
+    },
+    {
+      tex: "f(x) = \\sqrt{6x - x^2}",
+      tekst: "f(x) = √(6x − x²)",
+      f: function (x) { return Math.sqrt(6 * x - x * x); },
+      dom: [0, 6], ber: [0, 3],
+      nulw: [0, 6], extrema: [3], begin: [1, 5, 2],
+      nulwTex: "0 \\text{ en } 6"
+    }
+  ];
+
+  // Een formule als SVG van MathJax, om op het bord te zetten. Zonder
+  // MathJax komt de tekstversie, die niet onthouden wordt. Met krimp wordt
+  // een te brede formule verkleind tot de breedte van haar houder; zonder
+  // krimp houdt ze altijd haar grootte. Slepen maakt telkens nieuwe
+  // getallen; de cache begint daarom af en toe opnieuw.
+  function maakBordTex(krimp) {
+    var cache = {}, aantal = 0;
+    return function (tex, tekst) {
+      if (cache[tex]) return cache[tex];
+      var mj = window.MathJax;
+      try {
+        if (!mj || typeof mj.tex2svg !== "function") throw new Error("geen MathJax");
+        var svg = mj.tex2svg("\\displaystyle " + tex, { display: false }).querySelector("svg");
+        if (krimp) {
+          svg.style.maxWidth = "100%";
+          svg.style.height = "auto";
+        }
+        if (++aantal > 300) { cache = {}; aantal = 1; }
+        cache[tex] = svg.outerHTML;
+      } catch (e) {
+        return tekst;
+      }
+      return cache[tex];
+    };
+  }
+
+  // De kleuren van de begrippen in de MathJax-SVG: \class zet een klasse op
+  // een groep, en de paden erin vullen met currentColor.
+  function zetDbStijl() {
+    if (document.getElementById("a02-db-stijl")) return;
+    var stijl = document.createElement("style");
+    stijl.id = "a02-db-stijl";
+    stijl.textContent =
+      ".db-punt { color: var(--grafiek-punt); }\n" +
+      ".db-secante { color: var(--grafiek-secante); }\n" +
+      ".db-afgeleide { color: var(--grafiek-afgeleide); }\n" +
+      ".db-uit { opacity: .3; }\n";
+    document.head.appendChild(stijl);
+  }
+
+  // Een strook naast de grafiek (breed) of eronder (smal, onder 560 px) met
+  // het voorschrift en de actuele waarden in MathJax. Het vlak heeft de
+  // kleur van het bord en dekt raster en assen volledig af. Op een smal bord
+  // staat het voorschrift niet in de strook maar linksboven, onder Groot en
+  // Reset.
+  //
+  // o.venster is het stuk van het vlak waar de grafiek staat, o.bovenBreed
+  // de bovengrens als het voorschrift in de strook staat, o.breed en o.hoog
+  // de maat van de strook in px. o.formule() geeft { tex, tekst }, o.inhoud()
+  // de TeX van de waarden en o.label() dezelfde waarden in tekst, voor een
+  // schermlezer. Met o.formuleInStrook staat het voorschrift ook op een smal
+  // bord in de strook (geef de figuur dan genoeg hoogte). Het resultaat past
+  // het venster aan de maat van het bord aan: roep het op bij het begin en
+  // in herschaal.
+  function strookSmal(bord) { return bord.canvasWidth < 560; }
+  function maakStrook(ctx, bord, o) {
+    var formuleTex = maakBordTex(true);
+    var inhoudTex = maakBordTex(false);
+    var L = o.venster[0], B = o.venster[1], R = o.venster[2], O = o.venster[3];
+    var VLAK = "background:linear-gradient(var(--grafiek-vlak),var(--grafiek-vlak))," +
+      "var(--kleur-vlak);";
+    function smal() { return strookSmal(bord); }
+    function formuleBoven() { return smal() && !o.formuleInStrook; }
+    function kader() { return bord.getBoundingBox(); }
+    function formuleHtml() {
+      var v = o.formule();
+      return '<div style="font-size:1.25rem">' + formuleTex(v.tex, v.tekst) + "</div>";
+    }
+
+    ctx.stijl(bord.create("text", [
+      function () { return kader()[0] + 8 / bord.unitX; },
+      function () { return kader()[1] - 40 / bord.unitY; },
+      function () {
+        return '<div style="display:inline-block;max-width:' +
+          Math.floor(bord.canvasWidth - 16) + "px;padding:2px 6px;" +
+          'border-radius:4px;background:var(--grafiek-vlak)">' + formuleHtml() + "</div>";
+      }
+    ], {
+      anchorX: "left", anchorY: "top", fixed: true, highlight: false,
+      display: "html", useMathJax: false, visible: formuleBoven
+    }), "tekst");
+
+    ctx.stijl(bord.create("text", [
+      function () { return kader()[0]; },
+      function () { return smal() ? O : kader()[1]; },
+      function () {
+        var breedte = smal() ? bord.canvasWidth : (L - kader()[0]) * bord.unitX;
+        var hoogte = smal() ? (O - kader()[3]) * bord.unitY : bord.canvasHeight;
+        return '<div style="box-sizing:border-box;width:' + Math.floor(breedte) +
+          "px;height:" + Math.floor(hoogte) + "px;padding:8px " +
+          (bord.canvasWidth < 420 ? 8 : 12) + "px;overflow:hidden;" +
+          VLAK + "border-" + (smal() ? "top" : "right") +
+          ':1px solid var(--kleur-figuur-rand);">' +
+          (formuleBoven() ? "" : formuleHtml()) +
+          '<div role="img" aria-label="' + o.label() + '" ' +
+          'style="font-size:1.25rem;margin-top:' + (formuleBoven() ? 0 : 12) + 'px">' +
+          inhoudTex(o.inhoud(), "") + "</div></div>";
+      }
+    ], {
+      anchorX: "left", anchorY: "top", fixed: true, highlight: false,
+      display: "html", useMathJax: false
+    }), "tekst");
+
+    // Het venster naar de maat van het bord. Ook presBegrenzing verandert,
+    // want daarop zet de runtime het bord terug bij een nieuwe maat.
+    return function pasAan() {
+      var b = bord.canvasWidth, h = bord.canvasHeight, venster;
+      if (!b || !h) return;
+      if (smal()) {
+        var boven = o.formuleInStrook ? o.bovenBreed : B;
+        var perY = Math.max(h - o.hoog, 120) / (boven - O);
+        venster = [L, boven, R, O - o.hoog / perY];
+      } else {
+        var perX = (b - o.breed) / (R - L);
+        venster = [L - o.breed / perX, o.bovenBreed, R, O];
+      }
+      bord.presBegrenzing = venster;
+      bord.setBoundingBox(venster, false);
+      bord.fullUpdate();
+    };
+  }
+
+  G.registreer("domein-bereik", function (ctx) {
+    // Het stuk van het vlak waar de grafiek staat; het bord krijgt er links
+    // (breed) of onderaan (smal) een strook bij voor de begrippen.
+    var LINKS = -2.6, RECHTS = 8.6, BOVEN = 7.6, BOVEN_BREED = 6.2, ONDER = -6.2;
+    var SPOOR_LINKS = -2, SPOOR_RECHTS = 8;
+    var BEGIN_AAN = { dom: false, prakdom: true, nulw: false, ber: false, prakber: true };
+
+    var keuze = 0;
+    var aan = {};
+    function fn() { return DB_FUNCTIES[keuze]; }
+    function f(x) { return fn().f(x); }
+
+    zetDbStijl();
+    var bord = ctx.maakBord({ begrenzing: [LINKS, BOVEN, RECHTS, ONDER], raster: true });
+
+    function kader() { return bord.getBoundingBox(); }
+
+    function domVan() { return fn().dom ? fn().dom[0] : kader()[0]; }
+    function domTot() { return fn().dom ? fn().dom[1] : kader()[2]; }
+
+    // dom f op de x-as en ber f op de y-as: smalle banden, onder de brede
+    // banden van het praktisch domein en bereik.
+    ctx.stijl(bord.create("segment", [[domVan, 0], [domTot, 0]], {
+      strokeWidth: 3, fixed: true, highlight: false,
+      visible: function () { return aan.dom; }
+    }), "punt");
+    ctx.stijl(bord.create("segment", [
+      [0, function () { var b = fn().ber[0]; return b === null ? ONDER : b; }],
+      [0, function () { var b = fn().ber[1]; return b === null ? kader()[1] : b; }]
+    ], {
+      strokeWidth: 3, fixed: true, highlight: false,
+      visible: function () { return aan.ber; }
+    }), "secante");
+
+    ctx.stijl(bord.create("functiongraph", [f,
+      function () { return Math.max(domVan(), SPOOR_LINKS); },
+      function () { return Math.min(domTot(), SPOOR_RECHTS); }
+    ], { strokeWidth: 1.5, dash: 2, fixed: true, highlight: false }), "zwak");
+
+    var spoor = bord.create("segment", [
+      [function () { return Math.max(domVan(), SPOOR_LINKS); }, 0],
+      [function () { return Math.min(domTot(), SPOOR_RECHTS); }, 0]
+    ], { visible: false, fixed: true });
+
+    function maakGrens(x, naam) {
+      return ctx.stijl(bord.create("glider", [x, 0, spoor], {
+        name: naam, size: 5, showInfobox: false,
+        precision: { touch: 30, mouse: 6 },
+        label: { offset: [-3, -30] }
+      }), "punt");
+    }
+    var A = maakGrens(fn().begin[0], "a");
+    var B = maakGrens(fn().begin[1], "b");
+
+    function links() { return Math.min(A.X(), B.X()); }
+    function rechts() { return Math.max(A.X(), B.X()); }
+
+    // De kleinste en grootste functiewaarde op [a, b]: aan een grens of in
+    // een top of dal dat erbinnen ligt.
+    function uitersten() {
+      var kandidaten = [links(), rechts()];
+      fn().extrema.forEach(function (x) {
+        if (x > links() && x < rechts()) kandidaten.push(x);
+      });
+      var laag = kandidaten[0], hoog = kandidaten[0];
+      kandidaten.forEach(function (x) {
+        if (f(x) < f(laag)) laag = x;
+        if (f(x) > f(hoog)) hoog = x;
+      });
+      return { laag: laag, hoog: hoog };
+    }
+
+    // Het praktisch domein op de x-as en het praktisch bereik op de y-as,
+    // als brede banden onder de grafiek.
+    ctx.stijl(bord.create("segment", [[links, 0], [rechts, 0]], {
+      strokeWidth: 7, strokeOpacity: 0.55, fixed: true, highlight: false,
+      visible: function () { return aan.prakdom; }
+    }), "punt");
+    ctx.stijl(bord.create("segment", [
+      [0, function () { return f(uitersten().laag); }],
+      [0, function () { return f(uitersten().hoog); }]
+    ], {
+      strokeWidth: 7, strokeOpacity: 0.55, fixed: true, highlight: false,
+      visible: function () { return aan.prakber; }
+    }), "secante");
+
+    var stuk = ctx.stijl(bord.create("functiongraph", [f, links, rechts], {
+      strokeWidth: 3, fixed: true, highlight: false
+    }), "kromme");
+
+    // Van de hoogste en de laagste functiewaarde naar de y-as.
+    function naarYas(welk) {
+      ctx.stijl(bord.create("segment", [
+        [function () { return uitersten()[welk]; },
+         function () { return f(uitersten()[welk]); }],
+        [0, function () { return f(uitersten()[welk]); }]
+      ], {
+        strokeWidth: 1.5, dash: 2, fixed: true, highlight: false,
+        visible: function () { return aan.prakber; }
+      }), "hulp");
+    }
+    naarYas("hoog");
+    naarYas("laag");
+
+    // De nulwaarden als groene vierkantjes op de x-as; geen functie heeft
+    // er meer dan drie.
+    [0, 1, 2].forEach(function (i) {
+      ctx.stijl(bord.create("point", [
+        function () { var n = fn().nulw; return i < n.length ? n[i] : 0; }, 0
+      ], {
+        face: "[]", size: 4, fixed: true, withLabel: false, showInfobox: false,
+        highlight: false,
+        visible: function () { return aan.nulw && i < fn().nulw.length; }
+      }), "afgeleide");
+    });
+
+    // De begrippen in bordnotatie, in de volgorde van de knoppen.
+    function intervalTex(van, tot) {
+      if (van === null && tot === null) return "\\mathbb{R}";
+      return (van === null ? "\\left]-\\infty" : "\\left[" + ctx.getal(van, 2)) + ",\\ " +
+        (tot === null ? "+\\infty\\right[" : ctx.getal(tot, 2) + "\\right]");
+    }
+    function begrippenTex() {
+      var d = fn().dom, b = fn().ber, u = uitersten();
+      function regel(sleutel, kleur, tex) {
+        var s = "\\class{db-" + kleur + "}{" + tex + "}";
+        return aan[sleutel] ? s : "\\class{db-uit}{" + s + "}";
+      }
+      return "\\begin{array}{l}" + [
+        regel("dom", "punt", "\\operatorname{dom} f = " +
+          (d ? intervalTex(d[0], d[1]) : "\\mathbb{R}")),
+        regel("prakdom", "punt", "\\operatorname{prakdom} f : " +
+          intervalTex(links(), rechts())),
+        regel("nulw", "afgeleide", "\\operatorname{nulw} f : " + fn().nulwTex),
+        regel("ber", "secante", "\\operatorname{ber} f = " + intervalTex(b[0], b[1])),
+        regel("prakber", "secante", "\\operatorname{prakber} f : " +
+          intervalTex(f(u.laag), f(u.hoog)))
+      ].join("\\\\") + "\\end{array}";
+    }
+    // Het voorschrift staat in de strook: breed is er bovenaan geen extra
+    // ruimte nodig.
+    var pasVensterAan = maakStrook(ctx, bord, {
+      venster: [LINKS, BOVEN, RECHTS, ONDER], bovenBreed: BOVEN_BREED,
+      breed: 300, hoog: 200,
+      formule: fn, inhoud: begrippenTex, label: samenvatting
+    });
+
+    var begin = fn().begin;
+    var P = ctx.stijl(bord.create("glider", [begin[2], f(begin[2]), stuk], {
+      name: "P", size: 5, showInfobox: false,
+      precision: { touch: 30, mouse: 6 },
+      label: { offset: [8, 12] }
+    }), "kromme");
+
+    function projectie(naarX) {
+      ctx.stijl(bord.create("segment", [
+        [function () { return P.X(); }, function () { return P.Y(); }],
+        naarX ? [function () { return P.X(); }, 0]
+              : [0, function () { return P.Y(); }]
+      ], { strokeWidth: 1.5, dash: 2, fixed: true, highlight: false }), "hulp");
+    }
+    projectie(true);
+    projectie(false);
+
+    function plaats(punt, x, y) {
+      punt.setPosition(window.JXG.COORDS_BY_USER, [x, y]);
+    }
+
+    // Valt P buiten het nieuwe [a, b], dan schuift het mee naar de rand.
+    function houPBinnen() {
+      var x = Math.min(Math.max(P.X(), links()), rechts());
+      if (x !== P.X()) plaats(P, x, f(x));
+    }
+    A.on("drag", function () { houPBinnen(); bord.update(); });
+    B.on("drag", function () { houPBinnen(); bord.update(); });
+
+    // De begrippen in tekst, als aria-label van het paneel: de SVG van
+    // MathJax zegt een schermlezer niets. Een tekstregel onder de grafiek
+    // is er niet; alles staat in het paneel.
+    function interval(van, tot) {
+      if (van === null && tot === null) return "ℝ";
+      return (van === null ? "]−∞" : "[" + ctx.getal(van, 2)) + ", " +
+        (tot === null ? "+∞[" : ctx.getal(tot, 2) + "]");
+    }
+    function opsomming(xs) {
+      var t = xs.map(function (x) { return ctx.getal(x, 2); });
+      return t.length > 1 ? t.slice(0, -1).join(", ") + " en " + t[t.length - 1] : t[0];
+    }
+    function samenvatting() {
+      var u = uitersten(), d = fn().dom, b = fn().ber;
+      return "dom f = " + (d ? interval(d[0], d[1]) : "ℝ") +
+        ", prakdom f: " + interval(links(), rechts()) +
+        ", nulw f: " + opsomming(fn().nulw) +
+        ", ber f = " + interval(b[0], b[1]) +
+        ", prakber f: " + interval(f(u.laag), f(u.hoog));
+    }
+
+    // De beginstand van de gekozen functie: a, b en P op hun plaats.
+    // Eerst bijwerken: a en b glijden over een spoor dat van de functie
+    // afhangt, en een glider houdt zijn relatieve plaats op dat spoor.
+    function beginstand() {
+      var s = fn().begin;
+      bord.update();
+      plaats(A, s[0], 0);
+      plaats(B, s[1], 0);
+      plaats(P, s[2], f(s[2]));
+      bord.update();
+    }
+
+    // Een tussenruimte scheidt de functiewissel van de aan/uit-knoppen.
+    var knopFunctie = ctx.knop("Andere functie", function () {
+      keuze = (keuze + 1) % DB_FUNCTIES.length;
+      beginstand();
+    });
+    knopFunctie.style.marginRight = "1rem";
+
+    // Een aan/uit-knop per begrip, in de kleur van zijn markering. Het
+    // opschrift is de bordnotatie in MathJax; het aria-label zegt het voluit.
+    var knoppen = {};
+    function schakelaar(sleutel, tex, label, kleur) {
+      var knop = ctx.knop(label, function () {
+        aan[sleutel] = !aan[sleutel];
+        knop.setAttribute("aria-pressed", String(aan[sleutel]));
+        bord.update();
+      });
+      knop.classList.add("diagonaal-knop");
+      knop.style.setProperty("--diagonaal-kleur", "var(" + kleur + ")");
+      knop.style.color = "var(" + kleur + ")";
+      knop.style.borderColor = "var(" + kleur + ")";
+      knop.setAttribute("aria-label", label);
+      zet(knop, "\\(" + tex + "\\)");
+      knoppen[sleutel] = knop;
+    }
+    schakelaar("dom", "\\dom f", "domein", "--grafiek-punt");
+    schakelaar("prakdom", "\\prakdom f", "praktisch domein", "--grafiek-punt");
+    schakelaar("nulw", "\\nulw f", "nulwaarden", "--grafiek-afgeleide");
+    schakelaar("ber", "\\ber f", "bereik", "--grafiek-secante");
+    schakelaar("prakber", "\\prakber f", "praktisch bereik", "--grafiek-secante");
+
+    function zetSchakelaars() {
+      Object.keys(BEGIN_AAN).forEach(function (s) {
+        aan[s] = BEGIN_AAN[s];
+        knoppen[s].setAttribute("aria-pressed", String(aan[s]));
+      });
+    }
+
+    function herstel() {
+      keuze = 0;
+      zetSchakelaars();
+      beginstand();
+    }
+
+    zetSchakelaars();
+    pasVensterAan();
+
+    return { reset: herstel, herschaal: pasVensterAan };
+  });
+
+  /* --- Extrema ------------------------------------------------------------- */
+
+  // De leerling kiest c op de grafiek en zelf een open interval ]p, q[ rond
+  // c, door p en q over de x-as te slepen. Voor dat ene interval
+  // zegt de strook of de voorwaarde uit de definitie geldt. Geldt ze niet,
+  // dan is er nog niets beslist: één ]p, q[ volstaat, dus zoek verder. De
+  // knop Zoek open interval verkleint ]p, q[ stap voor stap rond c, tot het
+  // interval voldoet of zo klein is dat er duidelijk geen enkel voldoet.
+  //
+  // Vier functies: de veelterm van domein en bereik op [0, 7.2] (de top
+  // (1, 4) is een relatief maar geen absoluut maximum, want f(7.2) = 5.92
+  // ligt hoger), een bergparabool, een wortelfunctie met dom f = [0, 6], en
+  // (x - 3)³/8 + 1, met in x = 3 een horizontale raaklijn maar geen
+  // extremum. Dicht bij zo een bijzonder punt klikt c erop vast. In een
+  // grens van dom f bestaat er geen ]p, q[ ⊆ dom f met p < c < q.
+  //
+  // Links staan in een strook (zie maakStrook) het voorschrift, dom f, c en
+  // f(c), het interval, de voorwaarde en het besluit. Elk geval heeft
+  // evenveel regels, zodat er niets verspringt. De absolute uitersten staan
+  // als label op de grafiek.
+  var EX_FUNCTIES = [
+    {
+      tex: DB_FUNCTIES[0].tex, tekst: DB_FUNCTIES[0].tekst, f: DB_FUNCTIES[0].f,
+      dom: null, begin: [0, 7.2, 2.2],
+      bijzonder: [{ x: 1, soort: "max", boven: true }, { x: 5, soort: "min", boven: false }]
+    },
+    {
+      tex: DB_FUNCTIES[1].tex, tekst: DB_FUNCTIES[1].tekst, f: DB_FUNCTIES[1].f,
+      dom: null, begin: [0, 6, 2],
+      bijzonder: [{ x: 3, soort: "max", boven: true }]
+    },
+    {
+      tex: DB_FUNCTIES[2].tex, tekst: DB_FUNCTIES[2].tekst, f: DB_FUNCTIES[2].f,
+      dom: [0, 6], begin: [0, 6, 2],
+      bijzonder: [{ x: 3, soort: "max", boven: true }]
+    },
+    {
+      tex: "f(x) = \\frac{1}{8}(x - 3)^3 + 1",
+      tekst: "f(x) = (x − 3)³/8 + 1",
+      f: function (x) { return (x - 3) * (x - 3) * (x - 3) / 8 + 1; },
+      dom: null, begin: [0, 6, 2],
+      bijzonder: [{ x: 3, soort: null, boven: true }]
+    }
+  ];
+
+  G.registreer("extrema", function (ctx) {
+    var LINKS = -1.5;
+    var RECHTS = 8.2;
+    var BEGIN_HALF = 0.9;                        // p en q bij het begin
+    var MIN = 0.03;                              // het kleinste ]p, q[
+    var VANGST = 0.12;                           // c klikt vast op top of dal
+    var VENSTER = [-1.8, 9.4, 8.6, -5.8], BOVEN_BREED = 8.4;
+
+    var keuze = 0;
+    var links_d = BEGIN_HALF, rechts_d = BEGIN_HALF;  // c - p en q - c
+    var zoek = null;          // null, "bezig", "gevonden" of "geen"
+    var klok = null;
+    var bewaard = null;       // c - p en q - c van voor het zoeken
+    var knopZoek = null;
+    function fn() { return EX_FUNCTIES[keuze]; }
+    function f(x) { return fn().f(x); }
+    function domVan() { return Math.max(LINKS, fn().dom ? fn().dom[0] : LINKS); }
+    function domTot() { return Math.min(RECHTS, fn().dom ? fn().dom[1] : RECHTS); }
+
+    zetDbStijl();
+    var bord = ctx.maakBord({ begrenzing: VENSTER, raster: true });
+
+    ctx.stijl(bord.create("functiongraph", [f, domVan, domTot], {
+      strokeWidth: 1.5, dash: 2, fixed: true, highlight: false
+    }), "zwak");
+
+    var spoor = bord.create("segment", [[domVan, 0], [domTot, 0]], {
+      visible: false, fixed: true
+    });
+
+    function maakGrens(x, naam) {
+      return ctx.stijl(bord.create("glider", [x, 0, spoor], {
+        name: naam, size: 5, showInfobox: false,
+        precision: { touch: 30, mouse: 6 },
+        label: { offset: [-3, -30] }
+      }), "punt");
+    }
+    var A = maakGrens(fn().begin[0], "a");
+    var B = maakGrens(fn().begin[1], "b");
+
+    function links() { return Math.min(A.X(), B.X()); }
+    function rechts() { return Math.max(A.X(), B.X()); }
+    function binnen(x) { return x > links() && x < rechts(); }
+
+    var stuk = ctx.stijl(bord.create("functiongraph", [f, links, rechts], {
+      strokeWidth: 3, fixed: true, highlight: false
+    }), "kromme");
+
+    // De absolute uitersten op [a, b]: aan een grens of in een top of dal.
+    function absoluut() {
+      var kandidaten = [links(), rechts()];
+      fn().bijzonder.forEach(function (b) { if (binnen(b.x)) kandidaten.push(b.x); });
+      var laag = kandidaten[0], hoog = kandidaten[0];
+      kandidaten.forEach(function (x) {
+        if (f(x) < f(laag)) laag = x;
+        if (f(x) > f(hoog)) hoog = x;
+      });
+      return { laag: laag, hoog: hoog };
+    }
+
+    function gelijk(x, y) { return Math.abs(x - y) < 1e-9; }
+
+    // Het opschrift van een bijzonder punt, of leeg als het er niets is.
+    function opschrift(x, relatief) {
+      var u = absoluut();
+      var delen = [];
+      if (relatief && binnen(x)) delen.push("rel.");
+      if (gelijk(x, relatief === "max" ? u.hoog : u.laag) ||
+          (!relatief && (gelijk(x, u.hoog) || gelijk(x, u.laag)))) {
+        delen.push("abs.");
+      }
+      if (!delen.length) return "";
+      var soort = relatief ||
+        (gelijk(x, u.hoog) ? "max" : "min");
+      return delen.join(" en ") + " " + soort + " " + ctx.getal(f(x), 2);
+    }
+
+    // Top en dal: relatief extremum zolang ze binnen ]a, b[ liggen. Geen
+    // functie heeft er meer dan twee.
+    function bijzonder(i) {
+      function b() { return fn().bijzonder[i]; }
+      function x() { return b() ? b().x : 0; }
+      function tekst() { return b() ? opschrift(x(), b().soort) : ""; }
+      ctx.stijl(bord.create("point", [x, function () { return f(x()); }], {
+        size: 3, fixed: true, withLabel: false, showInfobox: false,
+        visible: function () { return tekst() !== ""; }
+      }), "kromme");
+      ctx.stijl(bord.create("text", [
+        x, function () { return f(x()) + (b() && b().boven ? 18 : -18) / bord.unitY; },
+        tekst
+      ], { anchorX: "middle", anchorY: "middle", fixed: true }), "tekst");
+    }
+    bijzonder(0);
+    bijzonder(1);
+
+    // Een grens die absoluut extremum is (en geen top of dal).
+    function grens(punt) {
+      function x() { return punt.X(); }
+      function zicht() { return opschrift(x(), null) !== ""; }
+      ctx.stijl(bord.create("point", [x, function () { return f(x()); }], {
+        size: 3, fixed: true, withLabel: false, showInfobox: false,
+        visible: zicht
+      }), "kromme");
+      ctx.stijl(bord.create("text", [
+        function () { return x() + (x() > 3.5 ? -10 : 10) / bord.unitX; },
+        function () { return f(x()); },
+        function () { return zicht() ? opschrift(x(), null) : ""; }
+      ], {
+        anchorX: function () { return x() > 3.5 ? "right" : "left"; },
+        anchorY: "middle", fixed: true
+      }), "tekst");
+    }
+    grens(A);
+    grens(B);
+
+    var C = ctx.stijl(bord.create("glider", [fn().begin[2], f(fn().begin[2]), stuk], {
+      name: "c", size: 5, showInfobox: false,
+      precision: { touch: 30, mouse: 6 },
+      label: { offset: [8, 14] }
+    }), "punt");
+
+    // p en q volgen uit de afstanden tot c, zo dat ]p, q[ binnen [a, b]
+    // blijft. In een grens van [a, b] is er geen ]p, q[ met p < c < q.
+    function heeftI() { return C.X() - links() > MIN && rechts() - C.X() > MIN; }
+    function p() { return C.X() - Math.max(MIN, Math.min(links_d, C.X() - links())); }
+    function q() { return C.X() + Math.max(MIN, Math.min(rechts_d, rechts() - C.X())); }
+
+    // ]p, q[ op de x-as en de stippellijn op hoogte f(c) erboven.
+    ctx.stijl(bord.create("segment", [[p, 0], [q, 0]], {
+      strokeWidth: 7, strokeOpacity: 0.55, fixed: true, highlight: false,
+      visible: heeftI
+    }), "punt");
+    ctx.stijl(bord.create("segment", [
+      [p, function () { return C.Y(); }], [q, function () { return C.Y(); }]
+    ], {
+      strokeWidth: 1.5, dash: 2, fixed: true, highlight: false,
+      visible: heeftI
+    }), "hulp");
+    ctx.stijl(bord.create("segment", [
+      [function () { return C.X(); }, function () { return C.Y(); }],
+      [function () { return C.X(); }, 0]
+    ], { strokeWidth: 1.5, dash: 2, fixed: true, highlight: false }), "hulp");
+
+    // p en q zijn sleepbare punten op de x-as, met een stippellijn naar de
+    // grafiek en hun naam net onder de as, boven a en b. De naam staat
+    // buiten het interval (p links, q rechts), zodat ze ook bij een heel
+    // klein ]p, q[ niet over elkaar vallen.
+    function maakPQ(naam, x, teken) {
+      var punt = ctx.stijl(bord.create("glider", [x(), 0, spoor], {
+        name: "", withLabel: false, size: 4, showInfobox: false,
+        precision: { touch: 30, mouse: 6 }, visible: heeftI
+      }), "punt");
+      ctx.stijl(bord.create("segment", [
+        [x, function () { return f(x()); }], [x, 0]
+      ], { strokeWidth: 1.5, dash: 2, fixed: true, highlight: false, visible: heeftI }),
+      "hulp");
+      ctx.stijl(bord.create("text", [
+        function () { return x() + teken * 2 / bord.unitX; },
+        function () { return -16 / bord.unitY; },
+        naam
+      ], {
+        anchorX: teken < 0 ? "right" : "left", anchorY: "middle", fixed: true,
+        visible: heeftI
+      }), "punt");
+      return punt;
+    }
+    var P = maakPQ("p", p, -1);
+    var Q = maakPQ("q", q, 1);
+
+    function zet(punt, x, y) {
+      punt.setPosition(window.JXG.COORDS_BY_USER, [x, y]);
+    }
+    function zetPQ() {
+      if (!heeftI()) return;
+      zet(P, p(), 0);
+      zet(Q, q(), 0);
+    }
+
+    // Stopt een zoekbeurt. Wie zelf iets versleept, kiest een nieuw
+    // interval: Terug heeft dan niets meer om naar terug te gaan.
+    function stopZoeken() {
+      if (klok) window.clearTimeout(klok);
+      klok = null;
+      zoek = null;
+      bewaard = null;
+      zetKnopZoek();
+    }
+    function zetKnopZoek() {
+      if (knopZoek) knopZoek.textContent = bewaard ? "Terug" : "Zoek open interval";
+    }
+
+    function houCBinnen() {
+      var x = Math.min(Math.max(C.X(), links()), rechts());
+      fn().bijzonder.forEach(function (b) {
+        if (binnen(b.x) && Math.abs(x - b.x) < VANGST) x = b.x;
+      });
+      if (x !== C.X()) zet(C, x, f(x));
+      zetPQ();
+    }
+    C.on("drag", function () { stopZoeken(); houCBinnen(); bord.update(); });
+    A.on("drag", function () { stopZoeken(); houCBinnen(); bord.update(); });
+    B.on("drag", function () { stopZoeken(); houCBinnen(); bord.update(); });
+    P.on("drag", function () {
+      stopZoeken();
+      links_d = Math.max(MIN, Math.min(C.X() - P.X(), C.X() - links()));
+      zetPQ();
+      bord.update();
+    });
+    Q.on("drag", function () {
+      stopZoeken();
+      rechts_d = Math.max(MIN, Math.min(Q.X() - C.X(), rechts() - C.X()));
+      zetPQ();
+      bord.update();
+    });
+
+    // Geldt de voorwaarde voor dit ene ]p, q[? "max" als elke andere f(x)
+    // erin kleiner is dan f(c), "min" als elke groter is, anders null. De
+    // functie wordt bemonsterd. Een monster binnen 1e-6 van c telt niet
+    // mee; verder ligt elk verschil bij een top of dal boven 1e-13, ruim
+    // boven de afrondingsfout. Een verschil binnen 1e-14 telt voor beide
+    // tekens, zodat een gelijke waarde nooit als strikt doorgaat.
+    function voorwaarde() {
+      if (!heeftI()) return null;
+      var c = C.X(), fc = f(c), a = p(), b = q(), boven = false, onder = false;
+      for (var i = 0; i < 400; i++) {
+        var x = a + (b - a) * (i + 0.5) / 400;
+        if (Math.abs(x - c) < 1e-6) continue;
+        var d = f(x) - fc;
+        if (d > -1e-14) boven = true;
+        if (d < 1e-14) onder = true;
+      }
+      return boven ? (onder ? null : "min") : "max";
+    }
+
+    // Zoek open interval: ]p, q[ krimpt rond c tot het voldoet, of tot het
+    // zo klein is dat er duidelijk geen enkel voldoet.
+    // Na een zoekbeurt (ook al tijdens) is de knop Terug: die zet ]p, q[
+    // terug zoals het voor het zoeken was.
+    function zoekInterval() {
+      if (bewaard) {
+        var terug = bewaard;
+        stopZoeken();
+        links_d = terug[0];
+        rechts_d = terug[1];
+        zetPQ();
+        bord.update();
+        return;
+      }
+      stopZoeken();
+      if (!heeftI()) return;
+      bewaard = [links_d, rechts_d];
+      zetKnopZoek();
+      zoek = "bezig";
+      (function stap() {
+        if (voorwaarde()) { zoek = "gevonden"; klok = null; bord.update(); return; }
+        if (links_d <= MIN && rechts_d <= MIN) { zoek = "geen"; klok = null; bord.update(); return; }
+        links_d = Math.max(MIN, Math.min(links_d, C.X() - links()) * 0.6);
+        rechts_d = Math.max(MIN, Math.min(rechts_d, rechts() - C.X()) * 0.6);
+        zetPQ();
+        bord.update();
+        klok = window.setTimeout(stap, 350);
+      })();
+      bord.update();
+    }
+
+    // De toestand in TeX voor de strook en in woorden voor de schermlezer.
+    function g(x) { return ctx.getal(x, 2); }
+    function toestand() {
+      var c = C.X(), u = absoluut(), v = voorwaarde();
+      var t = {
+        dom: "\\operatorname{dom} f = \\left[" + g(links()) + ",\\ " + g(rechts()) + "\\right]",
+        c: "c = " + g(c) + ",\\quad f(c) = " + g(f(c)),
+        woorden: "dom f = [" + g(links()) + ", " + g(rechts()) + "], c = " + g(c) +
+          ", f(c) = " + g(f(c)) + ". "
+      };
+      var pq = "\\left]p, q\\right[";
+      if (!heeftI()) {
+        t.interval = "\\text{geen } " + pq + " \\subseteq \\operatorname{dom} f";
+        t.voorwaarde = "\\text{met } p < c < q";
+        t.besluit = "\\Rightarrow f(c) \\text{ geen rel. extremum}";
+        t.woorden += "c ligt op een grens: er is geen ]p, q[ binnen dom f met p < c < q, " +
+          "dus f(c) is geen relatief extremum. ";
+      } else {
+        t.interval = "\\class{db-punt}{" + pq + " = \\left]" + g(p()) + ",\\ " + g(q()) +
+          "\\right[ \\subseteq \\operatorname{dom} f}";
+        t.woorden += "]p, q[ = ]" + g(p()) + ", " + g(q()) + "[. ";
+        if (v) {
+          var max = v === "max";
+          t.voorwaarde = "\\class{db-afgeleide}{\\forall x \\in " + pq +
+            " \\setminus \\{c\\}\\colon\\ f(x) " + (max ? "<" : ">") + " f(c)}";
+          t.besluit = "\\Rightarrow f(c) \\text{ rel. " + (max ? "max" : "min") + "}";
+          t.woorden += "Voor elke andere x erin is f(x) " + (max ? "kleiner" : "groter") +
+            " dan f(c): f(c) is een relatief " + (max ? "maximum" : "minimum") + ". ";
+        } else if (zoek === "geen") {
+          t.voorwaarde = "\\class{db-secante}{\\text{geen enkel } " + pq + " \\text{ voldoet}}";
+          t.besluit = "\\Rightarrow f(c) \\text{ geen rel. extremum}";
+          t.woorden += "Geen enkel ]p, q[ voldoet: f(c) is geen relatief extremum. ";
+        } else {
+          t.voorwaarde = "\\class{db-secante}{\\text{dit } " + pq + " \\text{ voldoet niet}}";
+          t.besluit = "\\text{één } " + pq + " \\text{ volstaat}";
+          t.woorden += "Dit ]p, q[ voldoet niet. Eén ]p, q[ volstaat: zoek verder. ";
+        }
+      }
+      t.woorden += "Absoluut maximum " + g(f(u.hoog)) + ", absoluut minimum " +
+        g(f(u.laag)) + ".";
+      return t;
+    }
+    function strookTex() {
+      var t = toestand();
+      // De absolute uitersten staan al als label op de grafiek; in de
+      // strook zouden ze enkel plaats kosten.
+      return "\\begin{array}{l}" + [t.dom, t.c, t.interval, t.voorwaarde, t.besluit]
+        .join("\\\\") + "\\end{array}";
+    }
+
+    var pasVensterAan = maakStrook(ctx, bord, {
+      venster: VENSTER, bovenBreed: BOVEN_BREED, breed: 340, hoog: 260,
+      formuleInStrook: true,
+      formule: fn,
+      inhoud: strookTex,
+      label: function () { return toestand().woorden; }
+    });
+
+    // De beginstand van de gekozen functie. Een glider houdt zijn relatieve
+    // plaats op zijn spoor; eerst bijwerken, zodat het spoor van de nieuwe
+    // functie er al ligt voor a en b erop gezet worden.
+    function beginstand() {
+      stopZoeken();
+      var s = fn().begin;
+      links_d = rechts_d = BEGIN_HALF;
+      bord.update();
+      zet(A, s[0], 0);
+      zet(B, s[1], 0);
+      zet(C, s[2], f(s[2]));
+      zetPQ();
+      bord.update();
+    }
+
+    var knopFunctie = ctx.knop("Andere functie", function () {
+      keuze = (keuze + 1) % EX_FUNCTIES.length;
+      beginstand();
+    });
+    knopFunctie.style.marginRight = "1rem";
+    knopZoek = ctx.knop("Zoek open interval", zoekInterval);
+
+    function herstel() {
+      keuze = 0;
+      beginstand();
+    }
+
+    pasVensterAan();
+    beginstand();
+
+    return { reset: herstel, herschaal: pasVensterAan, vernietig: stopZoeken };
+  });
 })();

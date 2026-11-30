@@ -1825,6 +1825,8 @@
     window.mathesisWiskunde = new Promise(function (klaar) { wiskundeKlaar = klaar; });
     function begin() {
       wiskundeBegonnen = true;
+      slides.filter(function (slide) { return !slide.classList.contains(WACHTKLASSE); })
+        .forEach(houdLeestekensBijFormules);
       merk("mathesis:wiskunde-zichtbaar");
       zetWiskunde(zichtbaar.map(function (j) { return slides[j]; }));
       volgendeWiskunde();
@@ -1836,6 +1838,27 @@
 
   function merk(naam) {
     if (window.performance && performance.mark) performance.mark(naam);
+  }
+
+  function houdLeestekensBijFormules(slide) {
+    slide.querySelectorAll('mjx-container:not([display="true"])').forEach(function (formule) {
+      // Bronpositiemarkeringen kunnen een inline formule in een span zetten.
+      var groep = formule;
+      while (groep.parentElement.matches("span[data-mkpi-regel]") &&
+          groep.parentElement.childNodes.length === 1) {
+        groep = groep.parentElement;
+      }
+      var tekst = groep.nextSibling;
+      if (groep.parentElement.classList.contains("pres-formule-met-leesteken") ||
+          !tekst || tekst.nodeType !== Node.TEXT_NODE) return;
+      var leestekens = tekst.data.match(/^[,.;:!?…)\]»”]+/);
+      if (!leestekens) return;
+      var samen = document.createElement("span");
+      samen.className = "pres-formule-met-leesteken";
+      groep.before(samen);
+      tekst.splitText(leestekens[0].length);
+      samen.append(groep, tekst);
+    });
   }
 
   // Haalt de slides uit de wachtrij en zet hun formules, synchroon, zodat een
@@ -1853,8 +1876,12 @@
       window.MathJax.typeset(nu);
     } catch (fout) {
       // typeset kan niet als MathJax eerst nog iets moet laden.
-      window.MathJax.typesetPromise(nu).catch(function (f) { console.error(f); });
+      window.MathJax.typesetPromise(nu).then(function () {
+        nu.forEach(houdLeestekensBijFormules);
+      }).catch(function (f) { console.error(f); });
+      return;
     }
+    nu.forEach(houdLeestekensBijFormules);
   }
 
   function volgendeWiskunde() {
